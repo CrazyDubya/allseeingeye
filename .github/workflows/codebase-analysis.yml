@@ -96,7 +96,7 @@ print('Analysis results saved to allseeingeye_analysis.json')
         ASE_API_KEY: ${{ secrets.ASE_API_KEY }}
     
     - name: Upload analysis results
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: allseeingeye-analysis
         path: allseeingeye_analysis.json
