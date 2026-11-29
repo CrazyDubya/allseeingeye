@@ -72,7 +72,14 @@ class OutputFormat:
             "directory_structure": directory_structure,
             "files_content": files_content
         }
-        return json.dumps(output, indent=2)
+        return json.dumps(output, indent=2, default=OutputFormat._json_default)
+
+    @staticmethod
+    def _json_default(value: Any) -> str:
+        """Serialize values json cannot (datetime, date) as ISO strings."""
+        if hasattr(value, 'isoformat'):
+            return value.isoformat()
+        return str(value)
 
     @staticmethod
     def format_text(directory_structure: str, files_content: Dict[str, Dict],

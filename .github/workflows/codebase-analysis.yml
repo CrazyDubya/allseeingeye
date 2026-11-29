@@ -24,7 +24,8 @@ jobs:
     - name: Install AllSeeingEye
       run: |
         python -m pip install --upgrade pip
-        pip install -e .
+        # The repository has no setup.py or pyproject.toml, so install only what the analysis step imports.
+        pip install requests 'psutil~=7.0.0'
     
     - name: Run AllSeeingEye Analysis
       run: |
@@ -42,7 +43,7 @@ jobs:
         )
 
         # Run analysis locally
-        from src.core.analyzer import EfficientAnalyzer
+        from src.performance.efficient_analyzer import EfficientAnalyzer
         analyzer = EfficientAnalyzer(
             directory='.',
             excluded_dirs=['.git', '.github', 'node_modules', '__pycache__', '.venv'],
