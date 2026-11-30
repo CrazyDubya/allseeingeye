@@ -92,3 +92,16 @@ def test_is_safe_file_content_hidden_emojis():
     is_safe, msg = SecurityUtils.is_safe_file_content("Hello 😊, how are you?")
     assert is_safe is False
     assert "Found and sanitized" in msg and "emojis that might contain hidden data" in msg
+
+
+def test_box_drawing_and_plain_shapes_are_not_emojis():
+    """Directory trees and plain geometric shapes must not be flagged or rewritten as emojis."""
+    tree = "src/\n├── app.py\n│   └── x\n└── lib.py\n"
+    assert SecurityUtils.sanitize_emojis(tree) == (tree, 0)
+    assert SecurityUtils.sanitize_emojis("■ □ ▲ ─ █") == ("■ □ ▲ ─ █", 0)
+    assert SecurityUtils.is_safe_file_content(tree) == (True, "")
+
+
+def test_real_emojis_are_still_sanitized():
+    text, count = SecurityUtils.sanitize_emojis("hi 🤫 ⚠ ▶ ◾ ok")
+    assert count == 4 and "[EMOJI]" in text

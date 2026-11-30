@@ -94,8 +94,8 @@ class SecurityUtils:
             "\U0001FA00-\U0001FA6F"  # chess symbols
             "\U0001FA70-\U0001FAFF"  # symbols & pictographs extended-A
             "\U00002702-\U000027B0"  # dingbats
-            "\U000024C2-\U0000257F"  # enclosed characters
-            "\U00002580-\U000025FF"  # block elements
+            "\U000024C2"  # circled M (box drawing, block elements and plain geometric shapes are not emoji)
+            "\U000025AA\U000025AB\U000025B6\U000025C0\U000025FB-\U000025FE"  # emoji-style geometric shapes
             "\U00002600-\U000026FF"  # miscellaneous symbols
             "\U00002700-\U000027BF"  # dingbats
             "\U0000FE00-\U0000FE0F"  # variation selectors
