@@ -14,6 +14,7 @@ from src.security.security_utils import SecurityUtils
 
 # Import file category utils
 from src.core.file_category import FileCategory
+from src.utils.ignore_rules import looks_binary
 
 # Configure logging
 logger = logging.getLogger("FileProcessor")
@@ -121,7 +122,12 @@ class FileProcessor:
         if category not in self.active_categories:
             logger.debug(f"Skipping {file_path} due to category: {category}")
             return False
-        
+
+        # Extensionless or mislabelled binaries: sniff the first 8 KB for a NUL byte
+        if looks_binary(file_path):
+            logger.debug(f"Skipping {file_path}: content looks binary")
+            return False
+
         return True
     
     def get_file_category(self, file_path: str) -> str:

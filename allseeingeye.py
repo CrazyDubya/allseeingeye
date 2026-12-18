@@ -21,6 +21,8 @@ from src.llm.integration import get_llm_integration
 from src.llm.prompt_formatter import PromptFormatter
 from src.formatters.exporters.interactive_html_exporter import InteractiveHTMLExporter
 from src.llm.rag_pipeline import RAGPipeline
+from src.security.redaction import redact_secrets
+from src.utils.ignore_rules import is_ignored, load_ignore_file, looks_binary
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -254,7 +256,9 @@ class AllSeeingEye:
                  max_file_size: int = 1024 * 1024,  # 1MB default
                  max_files: int = 1000,
                  output_format: str = "markdown",
-                 verbose: bool = False):
+                 verbose: bool = False,
+                 respect_gitignore: bool = True,
+                 redact_secrets: bool = True):
         """Initialize with configurable options."""
         self.directory = os.path.abspath(directory or os.getcwd())
         self.excluded_dirs = set(excluded_dirs or ['.git', 'node_modules', '.venv', '__pycache__', '.idea', '.vscode'])
@@ -273,6 +277,15 @@ class AllSeeingEye:
         # Output format
         self.output_format = output_format
 
+        # .gitignore / .allseeingeyeignore patterns, applied while walking
+        self.ignore_patterns: List[str] = []
+        if respect_gitignore:
+            for name in (".gitignore", ".allseeingeyeignore"):
+                self.ignore_patterns += load_ignore_file(os.path.join(self.directory, name))
+
+        # Replace likely secrets in file content before it is stored or sent to an LLM
+        self.redact_secrets = redact_secrets
+
         # Configure logging
         if verbose:
             logger.setLevel(logging.DEBUG)
@@ -284,6 +297,8 @@ class AllSeeingEye:
             "total_size": 0,
             "total_lines": 0,
             "files_by_category": {},
+            "ignored_entries": 0,
+            "secrets_redacted": 0,
             "start_time": datetime.datetime.now(),
         }
 
@@ -340,6 +355,11 @@ class AllSeeingEye:
             logger.debug(f"Skipping {file_path} due to category: {category}")
             return False
 
+        # Extensionless or mislabelled binaries: sniff the first 8 KB for a NUL byte
+        if looks_binary(file_path):
+            logger.debug(f"Skipping {file_path}: content looks binary")
+            return False
+
         return True
 
     def get_file_category(self, file_path: str) -> str:
@@ -382,6 +402,11 @@ class AllSeeingEye:
                     with open(file_path, 'r', encoding='utf-8', errors='ignore') as file:
                         content = file.read()
                         self.stats["total_lines"] += content.count('\n') + 1
+                        if self.redact_secrets:
+                            content, redacted = redact_secrets(content)
+                            if redacted:
+                                self.stats["secrets_redacted"] += redacted
+                                logger.info(f"Redacted {redacted} likely secret(s) in {file_path}")
 
                         # Chunk the code and store the chunks
                         from src.llm.code_chunker import CodeChunker
@@ -418,6 +443,11 @@ class AllSeeingEye:
                     tree_output.append(f"{prefix}{conn}{entry} # Excluded")
                     continue
 
+                # Skip files matched by .gitignore / .allseeingeyeignore
+                if self.ignore_patterns and is_ignored(rel_path, False, self.ignore_patterns):
+                    self.stats["ignored_entries"] += 1
+                    continue
+
                 # Process file
                 self.stats["total_files"] += 1
                 self.process_file(file_path)
@@ -446,6 +476,11 @@ class AllSeeingEye:
                 # Skip excluded directories
                 if entry in self.excluded_dirs or rel_dir_path in self.excluded_dirs:
                     tree_output.append(f"{prefix}{conn}{entry}/ # Excluded")
+                    continue
+
+                # Skip ignored directories without descending into them
+                if self.ignore_patterns and is_ignored(rel_dir_path, True, self.ignore_patterns):
+                    self.stats["ignored_entries"] += 1
                     continue
 
                 # Add directory to tree
@@ -688,6 +723,10 @@ def parse_arguments():
     parser.add_argument("--verbose", "-v", action="store_true", help="Enable verbose logging")
     parser.add_argument("--summarize", "-s", action="store_true", help="Enable summarization of files using an LLM")
     parser.add_argument("--build-rag", "-r", action="store_true", help="Enable RAG pipeline for Q&A")
+    parser.add_argument("--no-gitignore", action="store_true",
+                        help="Don't skip paths listed in .gitignore / .allseeingeyeignore")
+    parser.add_argument("--no-redact", action="store_true",
+                        help="Don't redact likely secrets before storing or summarizing content")
 
     return parser.parse_args()
 
@@ -706,7 +745,9 @@ def main():
         max_file_size=args.max_file_size,
         max_files=args.max_files,
         output_format=args.format,
-        verbose=args.verbose
+        verbose=args.verbose,
+        respect_gitignore=not args.no_gitignore,
+        redact_secrets=not args.no_redact,
     )
 
     eye.run(summarize=args.summarize, build_rag=args.build_rag)
