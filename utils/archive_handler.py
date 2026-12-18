@@ -45,49 +45,24 @@ class ArchiveHandler:
     
     @staticmethod
     def _extract_zip(zip_path, target_dir):
-        """Extract a ZIP archive safely."""
-        try:
-            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                # Check for path traversal attacks
-                for file_info in zip_ref.infolist():
-                    file_path = Path(file_info.filename)
-                    if file_path.is_absolute() or '..' in file_path.parts:
-                        raise ValueError("Archive contains unsafe file paths")
-                
-                # Extract all files
-                zip_ref.extractall(path=target_dir)
-            return True
-        except (zipfile.BadZipFile, OSError) as e:
-            print(f"Error extracting ZIP file: {e}")
-            return False
-    
+        """Extract a ZIP archive safely (paths, links, size and zip-bomb checks)."""
+        return ArchiveHandler._safe(zip_path, target_dir)
+
     @staticmethod
     def _extract_tar(tar_path, target_dir):
-        """Extract a TAR archive safely."""
+        """Extract a TAR archive safely (paths, links, device files, size checks)."""
+        return ArchiveHandler._safe(tar_path, target_dir)
+
+    @staticmethod
+    def _safe(archive_path, target_dir):
+        from src.security.safe_extract import UnsafeArchiveError, safe_extract
         try:
-            # Determine the appropriate mode based on file extension
-            mode = 'r'
-            if tar_path.suffix.lower() == '.gz' or tar_path.name.endswith('.tar.gz') or tar_path.suffix.lower() == '.tgz':
-                mode = 'r:gz'
-            elif tar_path.suffix.lower() == '.bz2' or tar_path.name.endswith('.tar.bz2'):
-                mode = 'r:bz2'
-            
-            with tarfile.open(tar_path, mode) as tar_ref:
-                # Check for unsafe paths
-                for member in tar_ref.getmembers():
-                    if member.name.startswith('/') or '..' in member.name.split('/'):
-                        raise ValueError("Archive contains unsafe file paths")
-                
-                # Filter out unsafe paths
-                safe_members = [m for m in tar_ref.getmembers() 
-                                if not m.name.startswith('/') and '..' not in m.name.split('/')]
-                
-                # Extract safe members
-                for member in safe_members:
-                    tar_ref.extract(member, path=target_dir)
+            safe_extract(str(archive_path), str(target_dir))
             return True
-        except (tarfile.ReadError, OSError) as e:
-            print(f"Error extracting TAR file: {e}")
+        except UnsafeArchiveError:
+            raise
+        except (zipfile.BadZipFile, tarfile.ReadError, OSError) as e:
+            print(f"Error extracting archive: {e}")
             return False
 
     @staticmethod

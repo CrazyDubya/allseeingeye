@@ -253,14 +253,13 @@ def create_app():
         with open(zip_path, "wb") as f:
             f.write(await file.read())
         
-        # Extract ZIP file
-        import zipfile
+        # Extract ZIP file (path, link, size and zip-bomb checks before writing)
+        from src.security.safe_extract import safe_extract
         extract_dir = os.path.join(upload_dir, "extracted")
         os.makedirs(extract_dir, exist_ok=True)
         
         try:
-            with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-                zip_ref.extractall(extract_dir)
+            safe_extract(zip_path, extract_dir)
         except Exception as e:
             shutil.rmtree(upload_dir)
             raise HTTPException(status_code=400, detail=f"Failed to extract ZIP file: {str(e)}")

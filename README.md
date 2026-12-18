@@ -57,6 +57,13 @@ python run_web.py
 3. Enter a directory path or upload an archive
 4. View the analysis results
 
+### Scan safety defaults
+
+- Paths in the project's `.gitignore` (and an optional `.allseeingeyeignore`) are skipped while walking; ignored folders are not entered. Pass `--no-gitignore` to scan everything.
+- Files whose first 8 KB contain a NUL byte are treated as binary and skipped, even without a binary extension.
+- Likely secrets (private keys, AWS/GitHub/Slack/OpenAI/Anthropic/Google/Stripe keys, JWTs, and `password = "..."`-style assignments) are replaced with `[REDACTED:kind]` before content is stored or sent to an LLM. Pass `--no-redact` to keep content as is.
+- Uploaded archives (web UI and API) are checked before anything is written: no absolute or `..` paths, no symlinks, hard links or device files, at most 20,000 files and 500 MB uncompressed, and a compression-ratio limit against zip bombs. `.git`, `node_modules` and similar folders are not extracted.
+
 ## API Access
 
 The web application also provides a REST API for programmatic access:
