@@ -543,6 +543,8 @@ class CodeSimilarityAnalyzer:
         # Sort clone groups by size and similarity
         self.clone_groups.sort(key=lambda g: (g.average_lines, g.similarity_score), reverse=True)
     
+    SIMILARITY_THRESHOLD = 0.7
+
     def _find_similar_fragments(self) -> Dict[Tuple[CodeFragment, CodeFragment], float]:
         """
         Find pairs of similar fragments.
@@ -551,6 +553,13 @@ class CodeSimilarityAnalyzer:
             Dict[Tuple[CodeFragment, CodeFragment], float]: Dictionary of fragment pairs with similarity scores
         """
         fragment_pairs = {}
+        # Two fragments usually share many n-grams, so the same pair turns up in
+        # many buckets. Score each pair once (below-threshold pairs included)
+        # and reuse the score. Pairs are still recorded per orientation, as
+        # before, so the clone grouping that follows sees the same input.
+        seen = set()
+        scores = {}
+        self._trigram_cache = {}
         
         # Use ngram index to find candidate pairs
         for fragments in self.similarity_index['ngram'].values():
@@ -567,16 +576,40 @@ class CodeSimilarityAnalyzer:
                                 fragments[i].end_line >= fragments[j].start_line):
                                 continue
                         
-                        # Check if we've already computed similarity for this pair
-                        if pair not in fragment_pairs:
-                            similarity = self._calculate_similarity(fragments[i], fragments[j])
-                            
-                            # Only store pairs with sufficient similarity
-                            if similarity >= 0.7:  # Adjustable threshold
-                                fragment_pairs[pair] = similarity
+                        oriented = (fragments[i].hash_value, fragments[j].hash_value)
+                        if oriented in seen:
+                            continue
+                        seen.add(oriented)
+                        key = tuple(sorted(oriented))
+                        similarity = scores.get(key)
+                        if similarity is None:
+                            # Jaccard can't exceed the smaller set's share of the
+                            # larger, so skip pairs that can't reach the threshold.
+                            small, large = sorted((len(self._trigrams(fragments[i])),
+                                                   len(self._trigrams(fragments[j]))))
+                            if large == 0 or small / large < self.SIMILARITY_THRESHOLD:
+                                similarity = 0.0
+                            else:
+                                similarity = self._calculate_similarity(fragments[i], fragments[j])
+                            scores[key] = similarity
+                        
+                        # Only store pairs with sufficient similarity
+                        if similarity >= self.SIMILARITY_THRESHOLD:
+                            fragment_pairs[pair] = similarity
         
         return fragment_pairs
     
+    def _trigrams(self, fragment: CodeFragment) -> set:
+        """Token trigram set for a fragment, built once per distinct fragment."""
+        cache = getattr(self, '_trigram_cache', None)
+        if cache is None:
+            cache = self._trigram_cache = {}
+        trigrams = cache.get(fragment.hash_value)
+        if trigrams is None:
+            trigrams = cache[fragment.hash_value] = set(
+                self._generate_ngrams(fragment.normalized_tokens, 3))
+        return trigrams
+
     def _calculate_similarity(self, fragment1: CodeFragment, fragment2: CodeFragment) -> float:
         """
         Calculate similarity between two code fragments.
@@ -589,12 +622,12 @@ class CodeSimilarityAnalyzer:
             float: Similarity score between 0 and 1
         """
         # Use Jaccard similarity on token trigrams
-        trigrams1 = set(self._generate_ngrams(fragment1.normalized_tokens, 3))
-        trigrams2 = set(self._generate_ngrams(fragment2.normalized_tokens, 3))
+        trigrams1 = self._trigrams(fragment1)
+        trigrams2 = self._trigrams(fragment2)
         
         # Calculate Jaccard similarity
-        intersection = len(trigrams1.intersection(trigrams2))
-        union = len(trigrams1.union(trigrams2))
+        intersection = len(trigrams1 & trigrams2)
+        union = len(trigrams1) + len(trigrams2) - intersection
         
         if union == 0:
             return 0
